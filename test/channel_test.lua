@@ -254,12 +254,12 @@ function testcase.pass_channel_to_thread()
     assert.is_nil(errmsg)
     assert.equal(ch:nref(), 1)
 
-    -- test that value is discarded if timeout expires
+    -- test that a false value is discarded if timeout expires
     th = assert(new_pthread([[
             local assert = require('assert')
             local th, ch = ...
             assert.match(ch, '^pthread.channel: 0x%x+', false)
-            local ok, err, again = ch:push('hello', 0.05)
+            local ok, err, again = ch:push(false, 0.05)
             assert.is_false(ok)
             assert.is_nil(err)
             assert.is_true(again)

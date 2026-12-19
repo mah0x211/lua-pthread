@@ -150,8 +150,8 @@ function Channel:push(value, sec)
             end
 
             -- remove the pushed value
-            ok, err = self.queue:pop_match(id)
-            if ok then
+            value, err = self.queue:pop_match(id)
+            if value ~= nil then
                 -- timeout
                 return false, nil, true
             elseif err then
