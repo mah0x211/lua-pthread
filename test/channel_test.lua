@@ -141,6 +141,22 @@ function testcase.push_maxitem()
     end
 end
 
+function testcase.push_timeout()
+    -- test that a pushed value is discarded if timeout expires
+    for _, v in ipairs({
+        'hello',
+        false,
+    }) do
+        local ch = new_channel()
+        local ok, err, again = ch:push(v, 0.01)
+        assert.is_false(ok)
+        assert.is_nil(err)
+        assert.is_true(again)
+        assert.equal(ch:len(), 0)
+        ch:close()
+    end
+end
+
 function testcase.pop()
     local ch = new_channel(8)
     local pushlist = {
