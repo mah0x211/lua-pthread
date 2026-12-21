@@ -141,6 +141,22 @@ function testcase.push_maxitem()
     end
 end
 
+function testcase.push_timeout()
+    -- test that a pushed value is discarded if timeout expires
+    for _, v in ipairs({
+        'hello',
+        false,
+    }) do
+        local ch = new_channel()
+        local ok, err, again = ch:push(v, 0.01)
+        assert.is_false(ok)
+        assert.is_nil(err)
+        assert.is_true(again)
+        assert.equal(ch:len(), 0)
+        ch:close()
+    end
+end
+
 function testcase.pop()
     local ch = new_channel(8)
     local pushlist = {
@@ -254,12 +270,12 @@ function testcase.pass_channel_to_thread()
     assert.is_nil(errmsg)
     assert.equal(ch:nref(), 1)
 
-    -- test that value is discarded if timeout expires
+    -- test that a false value is discarded if timeout expires
     th = assert(new_pthread([[
             local assert = require('assert')
             local th, ch = ...
             assert.match(ch, '^pthread.channel: 0x%x+', false)
-            local ok, err, again = ch:push('hello', 0.05)
+            local ok, err, again = ch:push(false, 0.05)
             assert.is_false(ok)
             assert.is_nil(err)
             assert.is_true(again)
