@@ -37,26 +37,57 @@ function testcase.cannot_pass_closed_queue()
     assert.equal(opened:nref(), 1)
 end
 
---
--- NOTE: the following commented-out test case cannot be run because the maximum
---       number of threads cannot be changed in the test environment.
---
--- function testcase.failed_to_create_new_thread()
---     -- luacheck: ignore threads
---     local threads = {}
---     local source = [[
---         require('testcase.timer').sleep(100)
---     ]]
+function testcase.failed_to_create_new_thread()
+    local p = assert(io.popen('uname -s'))
+    local osname = p:read('*l')
+    p:close()
+    if osname ~= 'Linux' then
+        -- the address space cannot be limited on other platforms
+        return
+    end
 
---     -- test that create a new thread
---     local th, err, again = pthread.new(source)
---     while th do
---         threads[#threads + 1] = th
---         th, err, again = pthread.new(source)
---     end
---     assert.is_nil(err)
---     assert.is_true(again)
--- end
+    local srcfile = os.tmpname()
+    do
+        local f = assert(io.open(srcfile, 'w'))
+        assert(f:write(string.format('package.path = %q\n', package.path)))
+        assert(f:write(string.format('package.cpath = %q\n', package.cpath)))
+        assert(f:write([[
+            local pthread = require('pthread.thread')
+            -- get the lowest unused file descriptor
+            local function unused_fd()
+                local q = assert(pthread.queue())
+                local fd = q:fd_readable()
+                q:close()
+                return fd
+            end
+
+            local fd = unused_fd()
+            for _ = 1, 10 do
+                local th, err, again = pthread.new('')
+                assert(th == nil and err == nil and again == true,
+                       'thread creation must fail with EAGAIN')
+            end
+            assert(unused_fd() == fd, 'file descriptors are leaked')
+            io.write('ok')
+        ]]))
+        assert(f:close())
+    end
+
+    -- test that return again=true without leaking file descriptors.
+    -- pthread_create() fails with EAGAIN because the default thread stack size
+    -- (ulimit -s) is larger than the address space limit (ulimit -v).
+    local lua = 0
+    while arg[lua - 1] do
+        lua = lua - 1
+    end
+    p = assert(io.popen(string.format(
+                            'ulimit -S -s 1048576 && ulimit -S -v 524288 && exec %q %q 2>&1',
+                            arg[lua], srcfile)))
+    local out = p:read('*a')
+    p:close()
+    os.remove(srcfile)
+    assert.equal(out, 'ok')
+end
 
 function testcase.join_status()
     local th = pthread.new([[

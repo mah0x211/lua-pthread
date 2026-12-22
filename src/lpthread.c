@@ -214,6 +214,7 @@ static int new_lua(lua_State *L)
 {
     size_t len      = 0;
     const char *src = luaL_checklstring(L, 1, &len);
+    int errnum      = 0;
 
     // arguments must be pthread.queue objects that are not closed.
     // the queue of a closed object may have already been freed.
@@ -241,14 +242,6 @@ static int new_lua(lua_State *L)
     // create thread
     errno = lpthread_self_start(L, th, src, len);
     if (errno != 0) {
-        lua_settop(L, 0);
-        if (errno == EAGAIN) {
-            // too many threads
-            lua_pushnil(L);
-            lua_pushnil(L);
-            lua_pushboolean(L, 1);
-            return 3;
-        }
         goto FAIL;
     }
 
@@ -258,6 +251,8 @@ static int new_lua(lua_State *L)
     return 1;
 
 FAIL:
+    // close() may change errno
+    errnum = errno;
     for (int i = 0; i < 2; i++) {
         if (th->pipefd[i] > 0) {
             close(th->pipefd[i]);
@@ -267,9 +262,17 @@ FAIL:
         }
     }
 
-    lua_settop(L, 0);
+    if (errnum == EAGAIN) {
+        // too many threads
+        lua_pushnil(L);
+        lua_pushnil(L);
+        lua_pushboolean(L, 1);
+        return 3;
+    }
+
+    // NOTE: th must remain on the stack while th->errmsg is in use
     lua_pushnil(L);
-    lua_errno_new_with_message(L, errno, NULL, th->errmsg);
+    lua_errno_new_with_message(L, errnum, NULL, th->errmsg);
     return 2;
 }
 
