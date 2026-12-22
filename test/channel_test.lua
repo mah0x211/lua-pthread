@@ -303,3 +303,25 @@ function testcase.cannot_pass_invalid_channel_to_thread()
     assert.match(err, 'expected pthread.channel,')
 end
 
+function testcase.cannot_pass_closed_channel_to_thread()
+    local ch = new_channel()
+    local stop = new_channel(2)
+    -- keep a reference to the channel in another thread
+    local th = assert(new_pthread([[
+        local _, _, stop = ...
+        assert(stop:pop())
+    ]], ch, stop))
+    assert.equal(ch:nref(), 2)
+    ch:close()
+
+    -- test that throws an error even if another thread refers to the channel
+    local err = assert.throws(new_pthread, '', ch)
+    assert.match(err, 'queue is closed')
+
+    assert(stop:push(true))
+    assert(th:join(5))
+    local status, errmsg = th:status()
+    assert.equal(status, 'terminated')
+    assert.is_nil(errmsg)
+end
+
