@@ -215,9 +215,11 @@ static int new_lua(lua_State *L)
     size_t len      = 0;
     const char *src = luaL_checklstring(L, 1, &len);
 
-    // arguments must be pthread.queue objects
+    // arguments must be pthread.queue objects that are not closed.
+    // the queue of a closed object may have already been freed.
     for (int i = 2; i <= lua_gettop(L); i++) {
-        luaL_checkudata(L, i, LPTHREAD_THREAD_QUEUE_MT);
+        lpthread_queue_t *q = luaL_checkudata(L, i, LPTHREAD_THREAD_QUEUE_MT);
+        luaL_argcheck(L, !q->closed, i, "queue is closed");
     }
 
     lpthread_t *th = lua_newuserdata(L, sizeof(lpthread_t));

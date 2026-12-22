@@ -23,6 +23,20 @@ function testcase.new()
     assert.re_match(err, 'invalid', 'i')
 end
 
+function testcase.cannot_pass_closed_queue()
+    -- test that throws an error if the last reference to the queue is closed
+    local q = assert(pthread.queue())
+    q:close()
+    local err = assert.throws(pthread.new, '', q)
+    assert.match(err, '#2 .+queue is closed', false)
+
+    -- test that no reference is added to the preceding queue
+    local opened = assert(pthread.queue())
+    err = assert.throws(pthread.new, '', opened, q)
+    assert.match(err, '#3 .+queue is closed', false)
+    assert.equal(opened:nref(), 1)
+end
+
 --
 -- NOTE: the following commented-out test case cannot be run because the maximum
 --       number of threads cannot be changed in the test environment.
