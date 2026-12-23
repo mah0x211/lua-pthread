@@ -16,7 +16,7 @@ dependencies = {
     "gpoll >= 0.9",
     "lauxhlib >= 0.1.0",
     "metamodule >= 0.4.1",
-    "time-clock >= 0.4.0",
+    "time-clock >= 0.6.0",
 }
 build_dependencies = {
     "luarocks-build-hooks >= 0.8.0",
@@ -44,6 +44,7 @@ build = {
     modules = {
         ["pthread"] = "pthread.lua",
         ["pthread.channel"] = "lib/channel.lua",
+        ["pthread.deadline"] = "lib/deadline.lua",
         ["pthread.thread"] = {
             sources = {
                 "src/lpthread.c",

@@ -4,4 +4,5 @@ deletestats = true
 modules = {
     ["pthread"] = "pthread.lua",
     ["pthread.channel"] = "lib/channel.lua",
+    ["pthread.deadline"] = "lib/deadline.lua",
 }
