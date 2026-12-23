@@ -157,6 +157,34 @@ function testcase.push_timeout()
     end
 end
 
+function testcase.push_timeout_includes_waiting_for_free_slot()
+    local ch = new_channel()
+    assert(ch.queue:push('occupied'))
+    local waits = {}
+    gpoll.set_poller({
+        wait_readable = function(fd, sec)
+            waits[#waits + 1] = sec
+            if #waits == 1 then
+                -- the slot becomes free after 0.1 seconds
+                sleep(0.1)
+                assert.equal(ch.queue:pop(), 'occupied')
+                return fd
+            end
+            return nil, nil, true
+        end,
+    })
+
+    -- test that the time spent waiting for a free slot is deducted
+    local ok, err, timeout = ch:push('hello', 0.5)
+    assert.is_false(ok)
+    assert.is_nil(err)
+    assert.is_true(timeout)
+    assert.equal(#waits, 2)
+    assert.less_or_equal(waits[1], 0.5)
+    assert.less_or_equal(waits[2], 0.4)
+    assert.equal(ch:len(), 0)
+end
+
 function testcase.push_timeout_after_value_is_received()
     -- control when each sender resumes and the result of its waiting
     gpoll.set_poller({

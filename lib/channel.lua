@@ -138,6 +138,10 @@ function Channel:push(value, sec)
 
             -- act like the channel of the Go language
             -- wait until the value is taken by other thread
+            if deadline then
+                -- deduct the time spent waiting for the channel to be writable
+                sec = deadline:remain()
+            end
             local ok
             ok, err = self:wait_writable(sec)
             if ok then
