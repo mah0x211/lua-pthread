@@ -37,6 +37,20 @@ local poll_wait_readable = require('gpoll').wait_readable
 local new_thread = require('pthread.thread').new
 local instanceof = require('metamodule').instanceof
 local EINVAL = require('errno').EINVAL
+local deadline_pool = require('pthread.deadline')
+local acquire_deadline = deadline_pool.acquire
+local release_deadline = deadline_pool.release
+
+--- constants
+local INF_POS = math.huge
+local INF_NEG = -math.huge
+
+--- is_finite returns true if x is finite number
+--- @param x any
+--- @return boolean
+local function is_finite(x)
+    return type(x) == 'number' and (x < INF_POS and x >= INF_NEG)
+end
 
 --- define pthread.thread metatable
 --- @class pthread.thread
@@ -84,16 +98,32 @@ end
 --- @return any err
 --- @return boolean? timeout
 function Pthread:join(sec)
-    local ok, err, again = self.thread:join()
-    if again then
-        -- wait until the thread terminates
-        ok, err, again = poll_wait_readable(self.thread:fd(), sec)
-        if not ok then
-            return false, err, again
+    assert(sec == nil or is_finite(sec), 'sec must be finite number or nil')
+
+    local thread = self.thread
+    local deadline
+    local ok, err, again = thread:join()
+    while again do
+        if sec then
+            deadline = deadline or acquire_deadline(sec)
+            local done, remain = deadline:is_done()
+            if done then
+                release_deadline(deadline)
+                return false, nil, true
+            end
+            sec = remain
         end
-        ok, err = self.thread:join()
+
+        -- wait until the thread terminates
+        local fd, perr, timeout = poll_wait_readable(thread:fd(), sec)
+        if not fd then
+            release_deadline(deadline)
+            return false, perr, timeout
+        end
+        ok, err, again = thread:join()
     end
 
+    release_deadline(deadline)
     return ok, err
 end
 

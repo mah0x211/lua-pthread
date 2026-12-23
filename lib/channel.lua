@@ -31,12 +31,9 @@ local poll_unwait_readable = poll.unwait_readable
 --- @type fun(maxitem: integer?):(queue: pthread.thread.queue?, err: any)
 local new_queue = require('pthread.thread').queue
 
---- @class time.clock.deadline
---- @field time fun(time.clock.deadline):number
---- @field remain fun(time.clock.deadline):number
-
---- @type fun(duration: number):(time.clock.deadline, number)
-local new_deadline = require('time.clock.deadline').new
+local deadline_pool = require('pthread.deadline')
+local acquire_deadline = deadline_pool.acquire
+local release_deadline = deadline_pool.release
 
 --- constants
 local INF_POS = math.huge
@@ -128,87 +125,100 @@ end
 function Channel:push(value, sec)
     assert(sec == nil or is_finite(sec), 'sec must be finite number or nil')
 
-    local deadline = sec and new_deadline(sec)
-    while true do
-        local id, err, again = self.queue:push(value)
-        if id then
-            if self.queue:maxitem() ~= 1 then
-                return true
-            end
-
-            -- act like the channel of the Go language
-            -- wait until the value is taken by other thread
-            local ok
-            ok, err = self:wait_writable(sec)
-            if ok then
-                return true
-            elseif err then
-                return false, err
-            elseif self:len() == 0 then
-                -- timeout, but the value has already been taken by other thread
-                return true
-            end
-
-            -- remove the pushed value
-            value, err = self.queue:pop_match(id)
-            if value ~= nil then
-                -- timeout
-                return false, nil, true
-            elseif err then
-                return false, err
-            end
-            -- the value has already been taken by other thread
-            return true
-        end
-
-        if not again then
-            return false, err, again
-        elseif deadline then
-            -- get current time and check deadline
-            sec = deadline:remain()
-            if sec == 0 then
+    local queue = self.queue
+    local deadline
+    local id, err, again = queue:push(value)
+    while again do
+        if sec then
+            deadline = deadline or acquire_deadline(sec)
+            local done, remain = deadline:is_done()
+            if done then
+                release_deadline(deadline)
                 return false, nil, true
             end
+            sec = remain
         end
 
         -- wait for writable
-        local ok
-        ok, err, again = self:wait_writable(sec)
+        local ok, perr, timeout = self:wait_writable(sec)
         if not ok then
-            return false, err, again
+            release_deadline(deadline)
+            return false, perr, timeout
         end
+        id, err, again = queue:push(value)
     end
+
+    if not id then
+        release_deadline(deadline)
+        return false, err
+    elseif queue:maxitem() ~= 1 then
+        release_deadline(deadline)
+        return true
+    end
+
+    -- act like the channel of the Go language
+    -- wait until the value is taken by other thread
+    if sec then
+        -- the time spent waiting for the channel to be writable is included
+        deadline = deadline or acquire_deadline(sec)
+        sec = deadline:remain()
+        release_deadline(deadline)
+    end
+    local ok
+    ok, err = self:wait_writable(sec)
+    if ok then
+        return true
+    elseif err then
+        return false, err
+    elseif self:len() == 0 then
+        -- timeout, but the value has already been taken by other thread
+        return true
+    end
+
+    -- remove the pushed value
+    value, err = queue:pop_match(id)
+    if value ~= nil then
+        -- timeout
+        return false, nil, true
+    elseif err then
+        return false, err
+    end
+    -- the value has already been taken by other thread
+    return true
 end
 
 --- pop
---- @param sec integer?
+--- @param sec number?
 --- @return any value
 --- @return any err
 --- @return boolean? timeout
 function Channel:pop(sec)
     assert(sec == nil or is_finite(sec), 'sec must be finite number or nil')
 
-    local deadline = sec and new_deadline(sec)
-    local val, err, again = self.queue:pop()
+    local queue = self.queue
+    local deadline
+    local val, err, again = queue:pop()
     while again do
-        if deadline then
-            -- get current time and check deadline
-            sec = deadline:remain()
-            if sec == 0 then
+        if sec then
+            deadline = deadline or acquire_deadline(sec)
+            local done, remain = deadline:is_done()
+            if done then
+                release_deadline(deadline)
                 return nil, nil, true
             end
+            sec = remain
         end
 
         -- wait for readable
-        local ok
-        ok, err, again = self:wait_readable(sec)
+        local ok, perr, timeout = self:wait_readable(sec)
         if not ok then
-            return nil, err, again
+            release_deadline(deadline)
+            return nil, perr, timeout
         end
-        -- pop value
-        val, err, again = self.queue:pop()
+        val, err, again = queue:pop()
     end
 
+    release_deadline(deadline)
     return val, err
 end
 

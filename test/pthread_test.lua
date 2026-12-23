@@ -8,6 +8,7 @@ local testcase = require('testcase')
 local assert = require('assert')
 local sleep = require('testcase.timer').sleep
 local close = require('testcase.close')
+local gpoll = require('gpoll')
 local pthread = require('pthread')
 
 function testcase.new()
@@ -160,6 +161,55 @@ function testcase.join_timeout()
 
     assert(th:join(90))
     assert.equal(th:status(), 'terminated')
+end
+
+function testcase.join_keeps_waiting_after_early_wakeup()
+    local th = assert(pthread.new([[
+        require('testcase.timer').sleep(0.2)
+    ]]))
+    local waits = {}
+    gpoll.set_poller({
+        wait_readable = function(fd, sec)
+            waits[#waits + 1] = sec
+            sleep(0.02)
+            return fd
+        end,
+    })
+
+    -- test that wait again for the remaining time if the thread is running
+    local ok, err, timeout = th:join(0.05)
+    gpoll.set_poller()
+    assert.is_false(ok)
+    assert.is_nil(err)
+    assert.is_true(timeout)
+    assert.greater(#waits, 1)
+    assert.less_or_equal(waits[2], 0.03)
+
+    assert(th:join())
+end
+
+function testcase.join_with_negative_or_invalid_sec()
+    local th = assert(pthread.new([[
+        require('testcase.timer').sleep(0.1)
+    ]]))
+
+    -- test that a negative timeout expires immediately
+    local ok, err, timeout = th:join(-1)
+    assert.is_false(ok)
+    assert.is_nil(err)
+    assert.is_true(timeout)
+
+    -- test that throws an error if sec is not finite number
+    for _, sec in ipairs({
+        'foo',
+        math.huge,
+        0 / 0,
+    }) do
+        err = assert.throws(th.join, th, sec)
+        assert.match(err, 'sec must be finite number or nil')
+    end
+
+    assert(th:join())
 end
 
 function testcase.join_even_fd_closed()

@@ -157,6 +157,130 @@ function testcase.push_timeout()
     end
 end
 
+function testcase.push_timeout_includes_waiting_for_free_slot()
+    local ch = new_channel()
+    assert(ch.queue:push('occupied'))
+    local waits = {}
+    gpoll.set_poller({
+        wait_readable = function(fd, sec)
+            waits[#waits + 1] = sec
+            if #waits == 1 then
+                -- the slot becomes free after 0.1 seconds
+                sleep(0.1)
+                assert.equal(ch.queue:pop(), 'occupied')
+                return fd
+            end
+            return nil, nil, true
+        end,
+    })
+
+    -- test that the time spent waiting for a free slot is deducted
+    local ok, err, timeout = ch:push('hello', 0.5)
+    assert.is_false(ok)
+    assert.is_nil(err)
+    assert.is_true(timeout)
+    assert.equal(#waits, 2)
+    assert.less_or_equal(waits[1], 0.5)
+    assert.less_or_equal(waits[2], 0.4)
+    assert.equal(ch:len(), 0)
+end
+
+function testcase.push_timeout_just_after_value_is_received()
+    local ch = new_channel()
+    gpoll.set_poller({
+        wait_readable = function()
+            -- the value is received just before the timeout is reported
+            assert.equal(ch.queue:pop(), 'hello')
+            return nil, nil, true
+        end,
+    })
+
+    -- test that return true if the value has been received
+    local ok, err, timeout = ch:push('hello', 0.5)
+    assert.is_true(ok)
+    assert.is_nil(err)
+    assert.is_nil(timeout)
+end
+
+--- replace_queue_method makes only the method name of the queue of ch return
+--- the given values, for failures that cannot be caused from a test
+local function replace_queue_method(ch, name, ...)
+    local queue = ch.queue
+    local res = {
+        ...,
+    }
+    ch.queue = setmetatable({}, {
+        __index = function(_, method)
+            return function(_, ...)
+                if method == name then
+                    return res[1], res[2]
+                end
+                return queue[method](queue, ...)
+            end
+        end,
+    })
+end
+
+function testcase.push_fails_to_remove_value_after_timeout()
+    local ch = new_channel()
+    replace_queue_method(ch, 'pop_match', nil, 'pop_match error')
+    gpoll.set_poller({
+        wait_readable = function()
+            return nil, nil, true
+        end,
+    })
+
+    -- test that return the error instead of the timeout
+    local ok, err, timeout = ch:push('hello', 0.01)
+    assert.is_false(ok)
+    assert.equal(err, 'pop_match error')
+    assert.is_nil(timeout)
+end
+
+function testcase.push_fails_to_add_value()
+    -- queue:push returns false if it fails to allocate memory, otherwise nil
+    for _, res in ipairs({
+        'false',
+        'nil',
+    }) do
+        for maxitem = 1, 2 do
+            local ch = new_channel(maxitem)
+            local id
+            if res == 'false' then
+                id = false
+            end
+            replace_queue_method(ch, 'push', id, 'push error')
+            local ok, err, timeout = ch:push('hello', 0.01)
+            assert.is_false(ok)
+            assert.equal(err, 'push error')
+            assert.is_nil(timeout)
+        end
+    end
+end
+
+function testcase.pop_waits_until_value_is_pushed()
+    local ch = new_channel()
+    local waits = {}
+    gpoll.set_poller({
+        wait_readable = function(fd, sec)
+            waits[#waits + 1] = sec
+            sleep(0.1)
+            if #waits == 2 then
+                assert(ch.queue:push('hello'))
+            end
+            return fd
+        end,
+    })
+
+    -- test that wait again for the remaining time if the channel is empty
+    local val, err, timeout = ch:pop(0.5)
+    assert.equal(val, 'hello')
+    assert.is_nil(err)
+    assert.is_nil(timeout)
+    assert.equal(#waits, 2)
+    assert.less_or_equal(waits[2], 0.4)
+end
+
 function testcase.push_timeout_after_value_is_received()
     -- control when each sender resumes and the result of its waiting
     gpoll.set_poller({
