@@ -157,6 +157,49 @@ function testcase.push_timeout()
     end
 end
 
+function testcase.push_timeout_after_value_is_received()
+    -- control when each sender resumes and the result of its waiting
+    gpoll.set_poller({
+        wait_readable = function(fd)
+            local ok, err, timeout = coroutine.yield()
+            return ok and fd, err, timeout
+        end,
+    })
+
+    -- repeat because the memory of the first value is not always reused
+    for _ = 1, 10 do
+        local ch = new_channel()
+        local first = coroutine.create(function()
+            return ch:push('first', 1)
+        end)
+        local second = coroutine.create(function()
+            return ch:push('second')
+        end)
+
+        assert(coroutine.resume(first))
+        -- push the second value immediately after receiving the first value so
+        -- that the memory of the first value is likely to be reused
+        local value = ch:pop(0)
+        local resumed = coroutine.resume(second)
+        assert.equal(value, 'first')
+        assert.is_true(resumed)
+        assert.equal(ch:len(), 1)
+
+        -- test that return true if timeout expires after the value is received
+        local _, ok, err, timeout = coroutine.resume(first, false, nil, true)
+        assert.is_true(ok)
+        assert.is_nil(err)
+        assert.is_nil(timeout)
+
+        -- test that the value of another sender is not discarded
+        assert.equal(ch:pop(0), 'second')
+        _, ok, err = coroutine.resume(second, true)
+        assert.is_true(ok)
+        assert.is_nil(err)
+        ch:close()
+    end
+end
+
 function testcase.pop()
     local ch = new_channel(8)
     local pushlist = {

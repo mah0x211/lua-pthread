@@ -251,17 +251,31 @@ function testcase.pop_match()
         -- test that pop values if match an identifier
         assert.equal(q:pop_match(id), v)
     end
+
+    -- test that an identifier of a popped value never matches a later value
+    local ids = {}
+    for i = 1, 100 do
+        local id = assert(q:push(i))
+        assert.is_nil(ids[id])
+        ids[id] = true
+        assert.equal(q:pop(), i)
+    end
 end
 
 function testcase.pass_channel_to_thread()
     -- test that communicate between threads via queue
     local q = new_queue()
+    local start = new_queue()
+    -- the thread waits for the start signal so that it does not terminate
+    -- before the reference count is checked
     local th = assert(new_pthread([[
-        local th, ch = ...
+        local th, ch, start = ...
+        assert(require('io.wait').readable(start:fd_readable()))
         assert(ch:push('hello'))
-    ]], q))
+    ]], q, start))
     -- confirm that reference count is increased
     assert.equal(q:nref(), 2)
+    assert(start:push(true))
 
     -- test that get value from queue that pushed by thread
     assert(iowait.readable(q:fd_readable()))
