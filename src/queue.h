@@ -32,6 +32,7 @@
 #include <unistd.h>
 
 typedef struct queue_item_t {
+    uintptr_t id;
     uintptr_t data;
     size_t size;
     struct queue_item_t *prev;
@@ -52,6 +53,8 @@ typedef struct queue_t {
     void *delete_cb_arg;
     ssize_t maxitem;
     ssize_t totalitem;
+    // identifier of the last pushed item
+    uintptr_t lastid;
     int refcnt;
 
 #define QUEUE_STATUS_READABLE 0x01
@@ -190,10 +193,13 @@ int queue_fd_writable(queue_t *queue, uintptr_t op);
  * @param op The operation ID to be performed on the queue object.
  * @param data The data to be stored in the queue.
  * @param size The size of the data.
+ * @param id The identifier of the pushed item to be returned. It is not reused
+ * after the item is popped, unlike the address of the data.
  * @return int 1 on success, 0 if the queue is full, otherwise errno is set to
  * indicate the error.
  */
-int queue_push(queue_t *queue, uintptr_t op, uintptr_t data, size_t size);
+int queue_push(queue_t *queue, uintptr_t op, uintptr_t data, size_t size,
+               uintptr_t *id);
 
 /**
  * @brief queue_pop
@@ -210,14 +216,17 @@ int queue_pop(queue_t *queue, uintptr_t op, uintptr_t *data);
 
 /**
  * @brief queue_pop_match
- *  Pop an item that data field matches the specified data from the head of the
- * queue.
+ *  Pop an item from the head of the queue if its identifier matches the
+ * specified identifier.
  * @param queue The queue object.
  * @param op The operation ID to be performed on the queue object.
- * @param data The data to be used for matching.
+ * @param id The identifier returned by queue_push().
+ * @param data The data to be returned.
  * @return int 1 on found, 0 not found, otherwise errno is set to indicate the
+ * error.
  */
-int queue_pop_match(queue_t *queue, uintptr_t op, uintptr_t data);
+int queue_pop_match(queue_t *queue, uintptr_t op, uintptr_t id,
+                    uintptr_t *data);
 
 // /**
 //  * @brief queue_head

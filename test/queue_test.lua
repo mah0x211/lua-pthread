@@ -251,6 +251,15 @@ function testcase.pop_match()
         -- test that pop values if match an identifier
         assert.equal(q:pop_match(id), v)
     end
+
+    -- test that an identifier of a popped value never matches a later value
+    local ids = {}
+    for i = 1, 100 do
+        local id = assert(q:push(i))
+        assert.is_nil(ids[id])
+        ids[id] = true
+        assert.equal(q:pop(), i)
+    end
 end
 
 function testcase.pass_channel_to_thread()

@@ -108,17 +108,18 @@ static int pop_match_lua(lua_State *L)
 {
     lpthread_queue_t *q = check_lpthread_queue(L);
     uintptr_t id        = (uintptr_t)luaL_checkinteger(L, 2);
+    uintptr_t data      = 0;
 
     errno = 0;
-    switch (queue_pop_match(q->queue, (uintptr_t)q, id)) {
+    switch (queue_pop_match(q->queue, (uintptr_t)q, id, &data)) {
     case 0:
         // not found
         lua_pushnil(L);
         return 1;
 
     case 1:
-        push_qdata(L, (qdata_t *)id);
-        delete_queue_data(id, NULL);
+        push_qdata(L, (qdata_t *)data);
+        delete_queue_data(data, NULL);
         return 1;
 
     default:
@@ -158,6 +159,7 @@ static int push_lua(lua_State *L)
     lpthread_queue_t *q = check_lpthread_queue(L);
     qdata_t data        = {0};
     size_t size         = sizeof(qdata_t);
+    uintptr_t id        = 0;
 
     switch (lua_type(L, 2)) {
     case LUA_TBOOLEAN:
@@ -216,7 +218,7 @@ static int push_lua(lua_State *L)
     }
 
     // push a value to queue
-    switch (queue_push(q->queue, (uintptr_t)q, (uintptr_t)item, size)) {
+    switch (queue_push(q->queue, (uintptr_t)q, (uintptr_t)item, size, &id)) {
     case -1:
         // failed to push a value
         delete_queue_data((uintptr_t)item, NULL);
@@ -233,7 +235,7 @@ static int push_lua(lua_State *L)
         return 3;
 
     default:
-        lua_pushinteger(L, (uintptr_t)item);
+        lua_pushinteger(L, (lua_Integer)id);
         return 1;
     }
 }

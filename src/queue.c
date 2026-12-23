@@ -281,7 +281,8 @@ int queue_fd_writable(queue_t *q, uintptr_t op)
     return fd;
 }
 
-int queue_push(queue_t *q, uintptr_t op, uintptr_t data, size_t size)
+int queue_push(queue_t *q, uintptr_t op, uintptr_t data, size_t size,
+               uintptr_t *id)
 {
     int lockrc         = queue_lock(q, op);
     ssize_t totalitem  = q->totalitem + 1;
@@ -314,6 +315,7 @@ int queue_push(queue_t *q, uintptr_t op, uintptr_t data, size_t size)
         return -1;
     }
 
+    item->id     = ++q->lastid;
     item->data   = data;
     item->size   = size;
     item->next   = NULL;
@@ -325,6 +327,7 @@ int queue_push(queue_t *q, uintptr_t op, uintptr_t data, size_t size)
     } else {
         q->head = q->tail = item;
     }
+    *id = item->id;
 
     queue_unlock(q, op, lockrc);
     return 1;
@@ -370,15 +373,15 @@ int queue_pop(queue_t *q, uintptr_t op, uintptr_t *data)
     return 0;
 }
 
-int queue_pop_match(queue_t *q, uintptr_t op, uintptr_t data)
+int queue_pop_match(queue_t *q, uintptr_t op, uintptr_t id, uintptr_t *data)
 {
     int lockrc = queue_lock(q, op);
     if (q->head == NULL) {
         // queue is empty
         queue_unlock(q, op, lockrc);
         return 0;
-    } else if (q->head->data != data) {
-        // data does not match
+    } else if (q->head->id != id) {
+        // identifier does not match
         queue_unlock(q, op, lockrc);
         return 0;
     }
@@ -390,7 +393,7 @@ int queue_pop_match(queue_t *q, uintptr_t op, uintptr_t data)
         queue_unlock(q, op, lockrc);
         return -1;
     }
-    remove_head(q);
+    *data = remove_head(q);
     queue_unlock(q, op, lockrc);
     return 1;
 }
