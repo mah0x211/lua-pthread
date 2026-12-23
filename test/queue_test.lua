@@ -265,12 +265,17 @@ end
 function testcase.pass_channel_to_thread()
     -- test that communicate between threads via queue
     local q = new_queue()
+    local start = new_queue()
+    -- the thread waits for the start signal so that it does not terminate
+    -- before the reference count is checked
     local th = assert(new_pthread([[
-        local th, ch = ...
+        local th, ch, start = ...
+        assert(require('io.wait').readable(start:fd_readable()))
         assert(ch:push('hello'))
-    ]], q))
+    ]], q, start))
     -- confirm that reference count is increased
     assert.equal(q:nref(), 2)
+    assert(start:push(true))
 
     -- test that get value from queue that pushed by thread
     assert(iowait.readable(q:fd_readable()))
